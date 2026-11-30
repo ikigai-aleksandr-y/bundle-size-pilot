@@ -1,0 +1,20 @@
+{
+  "name": "bundle-size-pilot",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "size": "node ./scripts/measure-bundle-size.mjs",
+    "size:mobile": "node ./scripts/measure-bundle-size.mjs --device mobile",
+    "size:gate": "node ./scripts/bundle-size-gate.mjs",
+    "size:issue": "node ./scripts/bundle-size-issue.mjs --dry-run"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
+  }
+}
