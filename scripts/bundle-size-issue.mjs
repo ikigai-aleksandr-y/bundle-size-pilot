@@ -17,7 +17,6 @@ const API = "https://api.github.com";
 const STATE_START = "<!-- bundle-size:state:start -->";
 const STATE_END = "<!-- bundle-size:state:end -->";
 const MEGABYTE = 1_000_000;
-const BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
 
 const { values } = parseArgs({
   options: {
@@ -134,23 +133,6 @@ async function ensureLabel() {
   }
 }
 
-function sparkline(entries, key) {
-  const values = entries.map((entry) => entry[key].transferBytes);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const range = max - min || 1;
-  const line = values
-    .map((value) => {
-      const level = Math.min(
-        BLOCKS.length - 1,
-        Math.max(0, Math.round(((value - min) / range) * (BLOCKS.length - 1))),
-      );
-      return BLOCKS[level];
-    })
-    .join("");
-  return { line, range: `${mb(min)} → ${mb(max)}` };
-}
-
 function renderBody(state) {
   const entries = state.entries;
   const latest = entries.at(-1);
@@ -165,11 +147,29 @@ function renderBody(state) {
       ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
       : null;
 
-  const trendEntries = entries.slice(-30);
-  const desktopTrend = sparkline(trendEntries, "desktop");
-  const mobileTrend = trendEntries.every((entry) => entry.mobile)
-    ? sparkline(trendEntries, "mobile")
-    : null;
+  const trendEntries = entries.slice(-12);
+  const labels = trendEntries.map((entry) => `"${entry.at.slice(5, 10)}"`);
+  const desktopValues = trendEntries.map((entry) =>
+    Number(mb(entry.desktop.transferBytes)),
+  );
+  const mobileValues = trendEntries.map((entry) =>
+    Number(
+      mb(
+        entry.mobile ? entry.mobile.transferBytes : entry.desktop.transferBytes,
+      ),
+    ),
+  );
+  const chartMax = Math.ceil(
+    Math.max(...desktopValues, ...mobileValues, 1) * 1.1,
+  );
+  const chart = `\`\`\`mermaid
+xychart-beta
+    title "Transferred MB per merge"
+    x-axis [${labels.join(", ")}]
+    y-axis "MB" 0 --> ${chartMax}
+    line [${desktopValues.join(", ")}]
+    line [${mobileValues.join(", ")}]
+\`\`\``;
 
   const rows = entries
     .slice(-Number(values.history))
@@ -192,10 +192,9 @@ function renderBody(state) {
 
 ### Trend
 
-\`\`\`text
-desktop ${desktopTrend.line}  ${desktopTrend.range} MB
-${mobileTrend ? `mobile  ${mobileTrend.line}  ${mobileTrend.range} MB` : ""}
-\`\`\`
+${chart}
+
+_first line = desktop · second line = mobile_
 
 ### History
 
