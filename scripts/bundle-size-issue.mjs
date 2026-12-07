@@ -148,7 +148,7 @@ function renderBody(state) {
       : null;
 
   const trendEntries = entries.slice(-12);
-  const labels = trendEntries.map((entry) => `"${entry.at.slice(5, 10)}"`);
+  const labels = trendEntries.map((entry) => `"${entry.commit}"`);
   const desktopValues = trendEntries.map((entry) =>
     Number(mb(entry.desktop.transferBytes)),
   );
@@ -163,12 +163,26 @@ function renderBody(state) {
     Math.max(...desktopValues, ...mobileValues, 1) * 1.1,
   );
   const chart = `\`\`\`mermaid
+---
+config:
+    xyChart:
+        width: 860
+        height: 320
+        xAxis:
+            labelFontSize: 9
+            labelPadding: 12
+        yAxis:
+            titlePadding: 8
+    themeVariables:
+        xyChart:
+            plotColorPalette: "#4493f8, #3fb950"
+---
 xychart-beta
     title "Transferred MB per merge"
     x-axis [${labels.join(", ")}]
     y-axis "MB" 0 --> ${chartMax}
-    line [${desktopValues.join(", ")}]
-    line [${mobileValues.join(", ")}]
+    line "desktop" [${desktopValues.join(", ")}]
+    line "mobile" [${mobileValues.join(", ")}]
 \`\`\``;
 
   const rows = entries
@@ -193,8 +207,6 @@ xychart-beta
 ### Trend
 
 ${chart}
-
-_first line = desktop · second line = mobile_
 
 ### History
 
