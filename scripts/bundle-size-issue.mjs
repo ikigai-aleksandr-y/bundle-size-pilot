@@ -345,7 +345,7 @@ state.entries.push({
 state.entries = state.entries.slice(-Number(values.keep));
 
 for (const entry of state.entries) {
-  if (entry.pr === undefined) entry.pr = await resolvePullRequest(entry.commit);
+  if (!entry.pr) entry.pr = await resolvePullRequest(entry.commit);
 }
 
 const body = renderBody(state);
