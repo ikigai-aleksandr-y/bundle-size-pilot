@@ -7,12 +7,10 @@ import { setupCounter } from './counter.ts'
 // Size fixtures: real game assets plus an incompressible blob, fetched so the measurement counts them.
 const gameAssets = [
   '/sound/main_background_music.m4a',
-  '/sound/bonus_background_music.m4a',
   '/sound/ambience.m4a',
   '/symbols/fx/front_symbols_fx_anim@1x.webp',
   '/symbols/wild/wild_front_anim@1x.webp',
   '/reel-border/reel_frame_main.webp',
-  '/win-popup/win_popup_anim@1x.webp',
   '/info-bar/tumble/main_tumblewin_anim@1x.webp',
   '/transition/transition_anim@1x.webp',
 ]
