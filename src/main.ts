@@ -5,6 +5,7 @@ import viteLogo from './assets/vite.svg'
 import { setupCounter } from './counter.ts'
 
 // Size fixtures: real game assets plus an incompressible blob, fetched so the measurement counts them.
+// A no-op comment to open a pull request for the dashboard PR column.
 const gameAssets = [
   '/sound/main_background_music.m4a',
   '/sound/ambience.m4a',
