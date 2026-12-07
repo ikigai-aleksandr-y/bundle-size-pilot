@@ -41,6 +41,7 @@ const { values } = parseArgs({
   },
 });
 
+const SERVER = process.env.GITHUB_SERVER_URL ?? "https://github.com";
 const mb = (bytes) => (bytes / MEGABYTE).toFixed(2);
 const signed = (bytes) =>
   bytes === 0 ? "±0.00" : `${bytes > 0 ? "+" : "−"}${mb(Math.abs(bytes))}`;
@@ -51,16 +52,23 @@ function readJson(path) {
 
 function parseRow(line) {
   const cells = line.split("|").map((cell) => cell.trim());
-  // | merged | commit | version | desktop | mobile | delta | built |
-  const [, date, commit, version, desktop, mobile, , built] = cells;
+  // New: | merged | commit | PR | version | desktop | mobile | delta | built |
+  // Old: | merged | commit | version | desktop | mobile | delta | built |
+  const [, date, ...rest] = cells;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? "")) return null;
+  const [commitCell, prCell, version, desktop, mobile, , built] =
+    rest.length >= 8
+      ? rest
+      : [rest[0], "—", rest[1], rest[2], rest[3], rest[4], rest[5]];
   const desktopMb = Number.parseFloat(desktop);
   if (!Number.isFinite(desktopMb)) return null;
   const mobileMb = Number.parseFloat(mobile);
   const builtMb = Number.parseFloat(built);
+  const pr = /#(\d+)/.exec(prCell ?? "")?.[1];
   return {
     at: `${date}T00:00:00Z`,
-    commit: (commit ?? "").replace(/`/g, ""),
+    commit: /[0-9a-f]{7,40}/.exec(commitCell ?? "")?.[0] ?? "",
+    pr: pr ? Number(pr) : null,
     desktop: {
       decodedBytes: 0,
       transferBytes: Math.round(desktopMb * MEGABYTE),
@@ -133,6 +141,29 @@ async function ensureLabel() {
   }
 }
 
+function commitLink(entry) {
+  return values.repo
+    ? `[\`${entry.commit}\`](${SERVER}/${values.repo}/commit/${entry.commit})`
+    : `\`${entry.commit}\``;
+}
+
+function prLink(entry) {
+  return entry.pr && values.repo
+    ? `[#${entry.pr}](${SERVER}/${values.repo}/pull/${entry.pr})`
+    : "—";
+}
+
+async function resolvePullRequest(sha) {
+  if (!values.repo || !values.token || !/^[0-9a-f]{7,40}$/.test(sha))
+    return null;
+  try {
+    const pulls = await api(`/repos/${values.repo}/commits/${sha}/pulls`);
+    return pulls?.[0]?.number ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function renderBody(state) {
   const entries = state.entries;
   const latest = entries.at(-1);
@@ -148,7 +179,9 @@ function renderBody(state) {
       : null;
 
   const trendEntries = entries.slice(-12);
-  const labels = trendEntries.map((entry) => `"${entry.commit}"`);
+  const labels = trendEntries.map(
+    (entry) => `"${entry.pr ? `#${entry.pr}` : entry.commit}"`,
+  );
   const desktopValues = trendEntries.map((entry) =>
     Number(mb(entry.desktop.transferBytes)),
   );
@@ -193,7 +226,7 @@ xychart-beta
       const rowDelta = older
         ? entry.desktop.transferBytes - older.desktop.transferBytes
         : null;
-      return `| ${entry.at.slice(0, 10)} | \`${entry.commit}\` | ${entry.version} | ${mb(entry.desktop.transferBytes)} MB | ${entry.mobile ? `${mb(entry.mobile.transferBytes)} MB` : "—"} | ${rowDelta === null ? "—" : `${signed(rowDelta)} MB`} | ${entry.distBytes ? `${mb(entry.distBytes)} MB` : "—"} |`;
+      return `| ${entry.at.slice(0, 10)} | ${commitLink(entry)} | ${prLink(entry)} | ${entry.version} | ${mb(entry.desktop.transferBytes)} MB | ${entry.mobile ? `${mb(entry.mobile.transferBytes)} MB` : "—"} | ${rowDelta === null ? "—" : `${signed(rowDelta)} MB`} | ${entry.distBytes ? `${mb(entry.distBytes)} MB` : "—"} |`;
     })
     .join("\n");
 
@@ -202,7 +235,7 @@ xychart-beta
 **Desktop** ${mb(latest.desktop.transferBytes)} MB transferred · ${mb(latest.desktop.decodedBytes)} MB decoded  
 **Mobile** ${latest.mobile ? `${mb(latest.mobile.transferBytes)} MB transferred · ${mb(latest.mobile.decodedBytes)} MB decoded` : "n/a"}
 
-\`v${latest.version}\` · \`${latest.commit}\` · ${latest.at.slice(0, 10)}${runUrl ? ` · [workflow run](${runUrl})` : ""}${delta === null ? "" : ` · Δ ${signed(delta)} MB vs previous`}
+\`v${latest.version}\` · ${commitLink(latest)} · ${latest.at.slice(0, 10)}${runUrl ? ` · [workflow run](${runUrl})` : ""}${delta === null ? "" : ` · Δ ${signed(delta)} MB vs previous`}
 
 ### Trend
 
@@ -210,8 +243,8 @@ ${chart}
 
 ### History
 
-| merged | commit | version | desktop | mobile | Δ desktop | built |
-|---|---|---|---|---|---|---|
+| merged | commit | PR | version | desktop | mobile | Δ desktop | built |
+|---|---|---|---|---|---|---|---|
 ${rows}
 
 <details>
@@ -310,6 +343,10 @@ state.entries.push({
   version,
 });
 state.entries = state.entries.slice(-Number(values.keep));
+
+for (const entry of state.entries) {
+  if (entry.pr === undefined) entry.pr = await resolvePullRequest(entry.commit);
+}
 
 const body = renderBody(state);
 
