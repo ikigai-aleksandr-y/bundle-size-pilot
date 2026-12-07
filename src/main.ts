@@ -1,11 +1,18 @@
-// Size-check fixture: an incompressible asset the measurement should download.
-void fetch('/fixture.bin').then((response) => response.arrayBuffer())
-
 import './style.css'
 import heroImg from './assets/hero.png'
 import typescriptLogo from './assets/typescript.svg'
 import viteLogo from './assets/vite.svg'
 import { setupCounter } from './counter.ts'
+
+// Size fixtures: real game assets plus an incompressible blob, fetched so the measurement counts them.
+const gameAssets = [
+  '/sound/main_background_music.m4a',
+  '/symbols/fx/front_symbols_fx_anim@1x.webp',
+  '/reel-border/reel_frame_main.webp',
+]
+void Promise.all(gameAssets.map((asset) => fetch(asset).then((response) => response.arrayBuffer())))
+void fetch('/fixture.bin').then((response) => response.arrayBuffer())
+
 
 document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
 <section id="center">

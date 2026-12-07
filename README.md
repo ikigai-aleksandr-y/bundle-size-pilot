@@ -5,7 +5,7 @@ Private test harness for the bundle-size measurement and the GitHub Issue dashbo
 ## Bundle size
 
 [Live dashboard](https://github.com/ikigai-aleksandr-y/bundle-size-pilot/issues?q=label%3Abundle-size)
-— a single issue updated on merges to `main` when the built size moves by ≥ 0.05 MB. No commits,
+— a single issue updated on merges to `main` when the built size moves by ≥ 0.5 MB. No commits,
 nothing published.
 
 Run it locally:
