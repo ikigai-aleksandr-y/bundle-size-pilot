@@ -1,17 +1,15 @@
 #!/usr/bin/env node
 /**
- * Reads/updates the "Bundle size dashboard" issue. The issue body is the state store: a hidden
- * HTML comment holds the JSON history, so no repo files or commits are needed.
+ * Reads/updates the "Bundle size dashboard" issue. The issue body is the state store: the
+ * visible history table is parsed back on each run, so no repo files or commits are needed.
  *
  * Usage:
- *   node scripts/bundle-size-issue.mjs --print-state --github-output "$GITHUB_OUTPUT"
  *   node scripts/bundle-size-issue.mjs                     # append the current report and update
  *   node scripts/bundle-size-issue.mjs --dry-run           # print the body, touch nothing
  *   node scripts/bundle-size-issue.mjs --dry-run --state /tmp/state.json
  */
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { distSizeBytes } from "./dist-size.mjs";
 
 const API = "https://api.github.com";
 const STATE_START = "<!-- bundle-size:state:start -->";
@@ -23,19 +21,14 @@ const { values } = parseArgs({
     commit: { type: "string", default: process.env.GITHUB_SHA ?? "" },
     desktop: { type: "string", default: "bundle-size.desktop.json" },
     "dry-run": { type: "boolean", default: false },
-    "github-output": { type: "string" },
     history: { type: "string", default: "20" },
     keep: { type: "string", default: "60" },
     label: { type: "string", default: "bundle-size" },
     mobile: { type: "string", default: "bundle-size.mobile.json" },
-    "print-state": { type: "boolean", default: false },
     repo: { type: "string", default: process.env.GITHUB_REPOSITORY ?? "" },
     state: { type: "string" },
-    body: { type: "string" },
-    branch: { type: "string", default: "develop" },
     name: { type: "string" },
     note: { type: "string", default: "" },
-    "threshold-mb": { type: "string", default: "0.2" },
     title: { type: "string", default: "Bundle size dashboard" },
     token: { type: "string", default: process.env.GITHUB_TOKEN ?? "" },
   },
@@ -52,18 +45,20 @@ function readJson(path) {
 
 function parseRow(line) {
   const cells = line.split("|").map((cell) => cell.trim());
-  // New: | merged | commit | PR | version | desktop | mobile | delta | built |
-  // Old: | merged | commit | version | desktop | mobile | delta | built |
+  // | merged | commit | [PR] | version | desktop | mobile | delta | [built] |
+  // Locate the version cell so older rows (with `built`) and rows without a PR still parse.
   const [, date, ...rest] = cells;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? "")) return null;
-  const [commitCell, prCell, version, desktop, mobile, , built] =
-    rest.length >= 8
-      ? rest
-      : [rest[0], "—", rest[1], rest[2], rest[3], rest[4], rest[5]];
+  const versionIndex = rest.findIndex((cell) => /^\d+\.\d+\.\d+/.test(cell));
+  if (versionIndex < 1) return null;
+  const commitCell = rest[0];
+  const prCell = versionIndex === 2 ? rest[1] : "—";
+  const version = rest[versionIndex];
+  const desktop = rest[versionIndex + 1];
+  const mobile = rest[versionIndex + 2];
   const desktopMb = Number.parseFloat(desktop);
   if (!Number.isFinite(desktopMb)) return null;
   const mobileMb = Number.parseFloat(mobile);
-  const builtMb = Number.parseFloat(built);
   const pr = /#(\d+)/.exec(prCell ?? "")?.[1];
   return {
     at: `${date}T00:00:00Z`,
@@ -73,7 +68,6 @@ function parseRow(line) {
       decodedBytes: 0,
       transferBytes: Math.round(desktopMb * MEGABYTE),
     },
-    distBytes: Number.isFinite(builtMb) ? Math.round(builtMb * MEGABYTE) : null,
     mobile: Number.isFinite(mobileMb)
       ? { decodedBytes: 0, transferBytes: Math.round(mobileMb * MEGABYTE) }
       : null,
@@ -226,7 +220,7 @@ xychart-beta
       const rowDelta = older
         ? entry.desktop.transferBytes - older.desktop.transferBytes
         : null;
-      return `| ${entry.at.slice(0, 10)} | ${commitLink(entry)} | ${prLink(entry)} | ${entry.version} | ${mb(entry.desktop.transferBytes)} MB | ${entry.mobile ? `${mb(entry.mobile.transferBytes)} MB` : "—"} | ${rowDelta === null ? "—" : `${signed(rowDelta)} MB`} | ${entry.distBytes ? `${mb(entry.distBytes)} MB` : "—"} |`;
+      return `| ${entry.at.slice(0, 10)} | ${commitLink(entry)} | ${prLink(entry)} | ${entry.version} | ${mb(entry.desktop.transferBytes)} MB | ${entry.mobile ? `${mb(entry.mobile.transferBytes)} MB` : "—"} | ${rowDelta === null ? "—" : `${signed(rowDelta)} MB`} |`;
     })
     .join("\n");
 
@@ -243,8 +237,8 @@ ${chart}
 
 ### History
 
-| merged | commit | PR | version | desktop | mobile | Δ desktop | built |
-|---|---|---|---|---|---|---|---|
+| merged | commit | PR | version | desktop | mobile | Δ desktop |
+|---|---|---|---|---|---|---|
 ${rows}
 
 <details>
@@ -254,57 +248,11 @@ Cold load of the local production build on desktop (1x assets) and mobile (0.5x)
 Chromium. **Transferred** is the gzipped bytes on the wire, **decoded** the uncompressed asset
 size. Only the page itself is measured; surrounding shell and analytics are not included.${values.note ? `\n\n${values.note}` : ""}
 
-Updated on merges to \`${values.branch}\` when the built size moves by at least ${values["threshold-mb"]} MB. This issue is
-managed by the \`bundle-size\` workflow — manual edits are overwritten on the next run.
+Run manually from Actions -> Bundle size -> Run workflow. This issue is managed by the
+\`bundle-size\` workflow — manual edits are overwritten on the next run.
 
 </details>
 `;
-}
-
-function output(key, value) {
-  if (values["github-output"])
-    appendFileSync(values["github-output"], `${key}=${value ?? ""}\n`);
-}
-
-if (values["print-state"]) {
-  if (values.body) {
-    const state = parseState(readFileSync(values.body, "utf8"));
-    const last = state.entries?.at(-1) ?? null;
-    console.log(
-      JSON.stringify({
-        lastCommit: last?.commit ?? null,
-        lastDistBytes: last?.distBytes ?? null,
-      }),
-    );
-    process.exit(0);
-  }
-  if (values.state) {
-    const state = readJson(values.state) ?? { entries: [] };
-    const last = state.entries?.at(-1) ?? null;
-    console.log(
-      JSON.stringify({
-        lastCommit: last?.commit ?? null,
-        lastDistBytes: last?.distBytes ?? null,
-      }),
-    );
-    process.exit(0);
-  }
-  if (!values.repo || !values.token) {
-    console.log(JSON.stringify({ lastCommit: null, lastDistBytes: null }));
-    process.exit(0);
-  }
-  const issue = await findIssue();
-  const last = parseState(issue?.body).entries.at(-1) ?? null;
-  console.log(
-    JSON.stringify({
-      lastCommit: last?.commit ?? null,
-      lastDistBytes: last?.distBytes ?? null,
-    }),
-  );
-  output("last_commit", last?.commit ?? "");
-  output("last_dist_bytes", last?.distBytes ?? "");
-  output("issue_number", issue?.number ?? "");
-  process.exit(0);
 }
 
 const desktop = readJson(values.desktop);
@@ -333,7 +281,6 @@ state.entries.push({
     decodedBytes: desktop.totalDecodedBytes,
     transferBytes: desktop.totalTransferBytes,
   },
-  distBytes: existsSync("dist") ? distSizeBytes("dist") : null,
   mobile: mobile
     ? {
         decodedBytes: mobile.totalDecodedBytes,

@@ -1,20 +1,12 @@
 name: Bundle size
 
-# Test harness for the bundle-size measurement and the GitHub Issue dashboard.
-# Builds, measures desktop + mobile, and updates a single issue labelled `bundle-size`.
-# No commits, no Pages, no secrets — only the built-in GITHUB_TOKEN (issues: write).
+# Manual test harness for the bundle-size measurement and the GitHub Issue dashboard.
+# Run it from Actions -> Bundle size -> Run workflow on main. It builds, measures desktop +
+# mobile, and updates the single issue labelled `bundle-size`.
+# No commits, no Pages, no secrets — only the built-in GITHUB_TOKEN.
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - '**.md'
   workflow_dispatch:
-    inputs:
-      force:
-        description: 'Measure even if the built-size delta is below the threshold'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -25,12 +17,10 @@ concurrency:
   group: bundle-size
   cancel-in-progress: false
 
-env:
-  BUNDLE_SIZE_THRESHOLD_MB: '0.5'
-
 jobs:
   report:
     name: Measure and update dashboard
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -56,44 +46,22 @@ jobs:
       - name: Build production bundle
         run: npx vite build
 
-      - name: Read dashboard state
-        id: state
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/bundle-size-issue.mjs --print-state --github-output "$GITHUB_OUTPUT"
-
-      - name: Size gate
-        id: gate
-        env:
-          FORCE: ${{ inputs.force }}
-          LAST_COMMIT: ${{ steps.state.outputs.last_commit }}
-          LAST_DIST_BYTES: ${{ steps.state.outputs.last_dist_bytes }}
-        run: node scripts/bundle-size-gate.mjs --threshold-mb "$BUNDLE_SIZE_THRESHOLD_MB" --github-output "$GITHUB_OUTPUT"
-
       - name: Install Chromium
-        if: steps.gate.outputs.measure == 'true'
         run: npx playwright install --with-deps chromium
 
       - name: Measure desktop
-        if: steps.gate.outputs.measure == 'true'
         run: node scripts/measure-bundle-size.mjs --skip-build --device desktop --json bundle-size.desktop.json
 
       - name: Measure mobile
-        if: steps.gate.outputs.measure == 'true'
         run: node scripts/measure-bundle-size.mjs --skip-build --device mobile --json bundle-size.mobile.json
 
       - name: Update dashboard issue
-        if: steps.gate.outputs.measure == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/bundle-size-issue.mjs --name "Bundle Size Pilot" --branch main --threshold-mb "$BUNDLE_SIZE_THRESHOLD_MB"
+        run: node scripts/bundle-size-issue.mjs --name "Bundle Size Pilot"
 
       - name: Summary
         run: |
-          if [ "${{ steps.gate.outputs.measure }}" != "true" ]; then
-            echo 'Bundle size: skipped — built-size delta is below the threshold.' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           {
             echo '## Bundle size'
             echo
@@ -101,5 +69,5 @@ jobs:
             echo '|---|---:|---:|'
             node -e "for (const d of ['desktop','mobile']) { const r = require('./bundle-size.'+d+'.json'); console.log('| '+d+' | '+(r.totalTransferBytes/1e6).toFixed(2)+' MB | '+(r.totalDecodedBytes/1e6).toFixed(2)+' MB |') }"
             echo
-            echo 'Dashboard: [#${{ steps.state.outputs.issue_number }}](../issues/${{ steps.state.outputs.issue_number }})'
+            echo "Dashboard: https://github.com/${{ github.repository }}/issues?q=label%3Abundle-size"
           } >> "$GITHUB_STEP_SUMMARY"

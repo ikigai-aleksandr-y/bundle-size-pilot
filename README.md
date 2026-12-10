@@ -5,7 +5,7 @@ Private test harness for the bundle-size measurement and the GitHub Issue dashbo
 ## Bundle size
 
 [Live dashboard](https://github.com/ikigai-aleksandr-y/bundle-size-pilot/issues?q=label%3Abundle-size)
-— a single issue updated on merges to `main` when the built size moves by ≥ 0.5 MB. No commits,
+— a single issue updated by running **Actions → Bundle size → Run workflow** on `main`. No commits,
 nothing published.
 
 Run it locally:
@@ -13,7 +13,6 @@ Run it locally:
 ```sh
 npm run size        # desktop, writes bundle-size.desktop.json
 npm run size:mobile # mobile
-npm run size:gate   # compare dist/ with the last recorded build
 npm run size:issue  # dry-run: print the issue body without touching GitHub
 ```
 
